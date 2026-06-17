@@ -51,7 +51,9 @@ export default function Home() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const [adminPassword, setAdminPassword] = useState('');
-  const pollingRef = useRef<NodeJS.Timeout | null>(null);
+  const pollingRef = useRef<number | null>(null);
+  const tokenRef = useRef<string | null>(null);
+  const isPollingRef = useRef(false);
   const ADMIN_PASSWORD = 'admin123'; // Senha padrão do admin
 
   // Load config from localStorage
@@ -115,9 +117,32 @@ export default function Home() {
   };
 
   const loadMessages = async (address: string, password: string) => {
+    if (isPollingRef.current) return;
+    isPollingRef.current = true;
+
     try {
-      const account = await MailTM.login(address, password);
-      const msgs = await MailTM.listMessages(account.token);
+      let token = tokenRef.current;
+      if (!token) {
+        const account = await MailTM.login(address, password);
+        token = account.token;
+        tokenRef.current = token;
+      }
+
+      let msgs: MessageSummary[];
+      try {
+        msgs = await MailTM.listMessages(token);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (message.includes('401') || message.includes('403')) {
+          const account = await MailTM.login(address, password);
+          token = account.token;
+          tokenRef.current = token;
+          msgs = await MailTM.listMessages(token);
+        } else {
+          throw err;
+        }
+      }
+
       setMessages(prev => {
         const prevIds = new Set(prev.map(m => m.id));
         const newIds = new Set(msgs.map(m => m.id));
@@ -126,6 +151,7 @@ export default function Home() {
         }
         return msgs;
       });
+      setError(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erro ao carregar mensagens';
       if (msg.includes('401')) {
@@ -134,6 +160,8 @@ export default function Home() {
       } else {
         console.error('Failed to load messages:', err);
       }
+    } finally {
+      isPollingRef.current = false;
     }
   };
 
@@ -170,18 +198,27 @@ export default function Home() {
   };
 
   const startPolling = (address: string, password: string) => {
-    if (pollingRef.current) clearInterval(pollingRef.current);
+    if (pollingRef.current) {
+      window.clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
+
     loadMessages(address, password);
-    pollingRef.current = setInterval(() => {
-      loadMessages(address, password);
-    }, 5000);
+    pollingRef.current = window.setInterval(() => {
+      if (!isPollingRef.current) {
+        loadMessages(address, password);
+      }
+    }, 3000);
   };
 
   useEffect(() => {
     if (inbox) {
       startPolling(inbox.address, inbox.password);
       return () => {
-        if (pollingRef.current) clearInterval(pollingRef.current);
+        if (pollingRef.current) {
+          window.clearInterval(pollingRef.current);
+          pollingRef.current = null;
+        }
       };
     }
   }, [inbox]);
@@ -194,6 +231,11 @@ export default function Home() {
   };
 
   const handleLogout = () => {
+    if (pollingRef.current) {
+      window.clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
+    tokenRef.current = null;
     setInbox(null);
     setMessages([]);
     setSelected(null);

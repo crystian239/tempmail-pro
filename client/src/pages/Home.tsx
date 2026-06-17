@@ -36,6 +36,14 @@ const DEFAULT_CONFIG: Config = {
   accentColor: '#ec4899',
 };
 
+function buildInboxUrl(address: string, password: string) {
+  const base = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
+  const url = new URL(base, window.location.origin);
+  url.searchParams.set('email', address);
+  url.searchParams.set('password', password);
+  return url.toString();
+}
+
 export default function Home() {
   const [config, setConfig] = useState<Config>(DEFAULT_CONFIG);
   const [inbox, setInbox] = useState<{ address: string; password: string } | null>(null);
@@ -407,7 +415,7 @@ function QRModal({
   const [dataUrl, setDataUrl] = useState<string>('');
 
   useEffect(() => {
-    const qrData = `${window.location.origin}?email=${encodeURIComponent(address)}&password=${encodeURIComponent(password)}`;
+    const qrData = buildInboxUrl(address, password);
     QRCode.toDataURL(qrData, { width: 260 }).then(setDataUrl).catch(console.error);
   }, [address, password]);
 
@@ -421,7 +429,7 @@ function QRModal({
   const handleShare = async () => {
     if (navigator.share) {
       try {
-        const qrUrl = `${window.location.origin}?email=${encodeURIComponent(address)}&password=${encodeURIComponent(password)}`;
+        const qrUrl = buildInboxUrl(address, password);
         await navigator.share({
           title: 'Email Temporário',
           text: `Abra meu email temporário: ${address}`,
